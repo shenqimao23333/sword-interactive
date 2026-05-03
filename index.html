@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>龙泉宝剑 - 寻灵御剑录</title>
+    
+    <!-- 引入开源古风字体（书法体与优雅宋体） -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=ZCOOL+XiaoWei&family=Zhi+Mang+Xing&display=swap" rel="stylesheet">
+    
+    <!-- 引入 MediaPipe 手势识别库 -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    
+    <style>
+        /* --- 全局与基础古风样式 --- */
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            overflow: hidden; background-color: #0c0a08; /* 微暖的暗墨色 */
+            font-family: 'ZCOOL XiaoWei', "STKaiti", "KaiTi", serif; /* 古典宋体/楷体 */
+            color: #e5d3b3; /* 纸草白/暗金色 */
+            user-select: none;
+        }
+
+        /* 书法标题专用类 */
+        .calligraphy { font-family: 'Zhi Mang Xing', 'Ma Shan Zheng', cursive; font-weight: normal; }
+
+        /* 朱文印章风格按钮 */
+        .seal-btn {
+            background: rgba(170, 35, 35, 0.1); border: 2px solid #aa2323; color: #aa2323;
+            padding: 8px 20px; cursor: pointer; font-family: 'ZCOOL XiaoWei', "STKaiti", serif;
+            font-size: 16px; letter-spacing: 2px; transition: all 0.3s ease;
+            position: relative; overflow: hidden;
+        }
+        .seal-btn:hover, .seal-btn.active {
+            background: #aa2323; color: #fff; box-shadow: 0 0 15px rgba(170, 35, 35, 0.5);
+        }
+
+        /* --- 摄像头预览窗 --- */
+        #videoContainer { position: absolute; z-index: 100; overflow: hidden; border: 2px solid #c5a059; display: none; pointer-events: none;}
+        #videoElement { width: 100%; height: 100%; transform: scaleX(-1); object-fit: cover; opacity: 0.8; mix-blend-mode: luminosity;}
+        
+        .video-forge { top: 20px; left: 20px; width: 160px; height: 120px; bottom: auto; right: auto; transition: all 0.5s ease;}
+        .video-game { bottom: 20px; right: 20px; width: 160px; height: 120px; top: auto; left: auto; transition: all 0.5s ease;}
+
+        /* ========================================== */
+        /* --- 第一阶段：铸剑台 (DIY) --- */
+        /* ========================================== */
+        #diy-container {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 10;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            background: radial-gradient(circle at center, #1a1511 0%, #0c0a08 100%);
+        }
+        #diy-container h1 { margin: 0 0 10px 0; font-size: 50px; color: #c5a059; text-shadow: 2px 2px 5px rgba(0,0,0,0.8); }
+        #diy-container p { margin: 0 0 25px 0; font-size: 18px; letter-spacing: 4px; color: #8c7a5e; }
+        
+        #diy-container .toolbar { margin-bottom: 20px; display: flex; gap: 15px; align-items: center; justify-content: center; flex-wrap: wrap; }
+        
+        .brush-sizes, .templates { display: flex; gap: 0; border: 1px solid #aa2323; padding: 2px; }
+        .brush-sizes button, .templates button { border: none; background: transparent; color: #aa2323; padding: 6px 12px; cursor: pointer; font-family: inherit; transition: 0.3s;}
+        .brush-sizes button.active, .templates button.active { background: #aa2323; color: #fff; }
+
+        input[type="color"] { -webkit-appearance: none; border: 1px solid #c5a059; width: 34px; height: 34px; cursor: pointer; padding: 0; background: none; }
+        input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+        input[type="color"]::-webkit-color-swatch { border: none; }
+        
+        #diyCanvas {
+            width: auto; max-height: 55vh; 
+            background: rgba(255, 255, 255, 0.03); border: 2px solid #3d3326; 
+            cursor: crosshair; box-shadow: inset 0 0 30px rgba(0,0,0,0.8);
+        }
+        
+        #btnFinish {
+            margin-top: 30px; font-size: 24px; padding: 12px 50px; 
+            background: #aa2323; color: #e5d3b3; border: 1px solid #ff4d4d;
+            box-shadow: 0 0 20px rgba(170, 35, 35, 0.4); 
+        }
+        #btnFinish:hover { background: #8a1a1a; box-shadow: 0 0 30px rgba(170, 35, 35, 0.8); }
+
+        /* ========================================== */
+        /* --- 第二阶段：视频锻造环节 --- */
+        /* ========================================== */
+        #forge-container { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 5; display: none; background-color: #050505;}
+        
+        .scene-bg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 1.5s ease; z-index: 0; }
+        .scene-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: radial-gradient(circle at center, rgba(0,0,0,0.4) 0%, rgba(0,0,0,0.85) 100%); z-index: 1; transition: opacity 1s ease; }
+        #particleCanvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; mix-blend-mode: screen; }
+
+        .shake { animation: shakeAnim 0.3s cubic-bezier(.36,.07,.19,.97) both; }
+        @keyframes shakeAnim { 0%, 100% { transform: translate3d(0, 0, 0); } 25% { transform: translate3d(-10px, 10px, 0); } 50% { transform: translate3d(10px, -5px, 0); } 75% { transform: translate3d(-5px, -10px, 0); } }
+        
+        .instructions { 
+            position: absolute; top: 20px; right: 20px; z-index: 10; text-align: right; 
+            color: #8c7a5e; line-height: 2; font-size: 15px; 
+            background: rgba(15, 12, 10, 0.8); padding: 15px 20px; 
+            border-right: 3px solid #aa2323; border-left: 1px solid #3d3326; 
+        }
+        .instructions b { color: #aa2323; font-weight: normal;}
+
+        /* 古风竖排文字核心布局 */
+        #content { 
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); 
+            z-index: 5; height: 60vh; width: 80%; pointer-events: none; 
+            display: flex; justify-content: center; align-items: center;
+        }
+        
+        .step-panel { 
+            display: none; opacity: 0; transition: all 1s ease;
+            writing-mode: vertical-rl; text-orientation: upright;
+            height: 100%; text-align: left;
+        }
+        .step-panel.active { display: block; opacity: 1; }
+        
+        .step-number { font-size: 24px; color: #aa2323; letter-spacing: 8px; margin-left: 20px; border-bottom: 2px solid #aa2323; padding-bottom: 10px;}
+        .step-title { font-size: 80px; color: #c5a059; margin: 0; text-shadow: 0 5px 15px rgba(0,0,0,0.9); margin-left: 30px; letter-spacing: 15px;}
+        .step-desc { font-size: 22px; color: #e5d3b3; line-height: 2.5; letter-spacing: 5px; text-shadow: 0 2px 4px rgba(0,0,0,0.9); }
+
+        .interaction-hint { 
+            position: absolute; bottom: 120px; left: 50%; transform: translateX(-50%);
+            font-size: 18px; color: #c5a059; letter-spacing: 4px; 
+            animation: pulse 2s infinite; z-index: 10; text-shadow: 0 0 5px #000;
+        }
+        @keyframes pulse { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
+
+        #progress { position: absolute; bottom: 50px; left: 50%; transform: translateX(-50%); z-index: 10; display: flex; gap: 40px; align-items: center; transition: opacity 1s ease; }
+        .dot { width: 12px; height: 12px; transform: rotate(45deg); background: #3d3326; border: 1px solid #5a4b38; transition: all 0.5s ease; position: relative; }
+        .dot.active { background: #aa2323; border-color: #ff4d4d; box-shadow: 0 0 15px #aa2323; transform: rotate(45deg) scale(1.5); }
+        .dot::after { content: ''; position: absolute; width: 40px; height: 1px; background: rgba(197, 160, 89, 0.2); left: 10px; top: 5px; transform: rotate(-45deg); }
+        .dot:last-child::after { display: none; }
+
+        .action-progress { position: absolute; bottom: 160px; left: 50%; transform: translateX(-50%); display: flex; gap: 20px; z-index: 10;}
+        .action-slot { width: 15px; height: 15px; border-radius: 50%; border: 1px solid #c5a059; position: relative; }
+        .action-fill { position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: #c5a059; opacity: 0; transition: opacity 0.3s ease; box-shadow: 0 0 10px #c5a059;}
+        .action-fill.filled { opacity: 1; }
+
+        #resetBtn { position: absolute; bottom: 35px; right: 40px; z-index: 20; }
+        
+        #btnEnterGame {
+            position: absolute; bottom: 35px; right: 40px; z-index: 20; display: none;
+            background: #c5a059; color: #000; border: 2px solid #fff;
+            padding: 12px 30px; font-size: 20px; box-shadow: 0 0 20px rgba(197, 160, 89, 0.8);
+            animation: pulseGold 2s infinite; font-family: 'ZCOOL XiaoWei', serif;
+        }
+        #btnEnterGame:hover { background: #e0b86a; }
+        @keyframes pulseGold { 0%, 100% { box-shadow: 0 0 10px rgba(197, 160, 89, 0.4); } 50% { box-shadow: 0 0 25px rgba(197, 160, 89, 1); } }
+
+        /* ========================================== */
+        /* --- 第三阶段：御剑游戏界面 --- */
+        /* ========================================== */
+        #game-container { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; display: none; background-color: #000; }
+        #gameBgVideo { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0; }
+        .game-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.55); z-index: 1; }
+        canvas#gameCanvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block; z-index: 2; pointer-events: none;}
+        
+        #btnReturn { position: absolute; top: 20px; left: 20px; z-index: 100; background: rgba(15, 12, 10, 0.8); }
+        
+        .game-tips { position: absolute; top: 20px; right: 20px; color: #c5a059; font-size: 14px; text-align: right; line-height: 2; z-index: 10; background: rgba(0,0,0,0.5); padding: 15px; border-left: 2px solid #c5a059;}
+        
+        #ui {
+            position: absolute; right: 60px; top: 50%; transform: translateY(-50%);
+            writing-mode: vertical-rl; text-orientation: upright;
+            color: #c5a059; pointer-events: none; z-index: 10;
+        }
+        #ui h1 { margin: 0; font-size: 50px; letter-spacing: 10px; color: #aa2323; text-shadow: 2px 2px 5px #000; }
+        #ui p { margin: 0 20px 0 0; font-size: 20px; letter-spacing: 5px; color: #8c7a5e; }
+
+        @media (max-width: 600px) {
+            .step-title { font-size: 40px; }
+            .step-desc { font-size: 16px; }
+            #ui { right: 20px; }
+            #ui h1 { font-size: 30px; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 摄像头预览窗 -->
+    <div id="videoContainer"><video id="videoElement" autoplay playsinline></video></div>
+
+    <!-- 阶段 1: DIY画板 -->
+    <div id="diy-container">
+        <h1 class="calligraphy">铸剑台</h1>
+        <p>挥毫泼墨 定制本命飞剑</p>
+        
+        <div class="toolbar">
+            <div class="templates">
+                <button class="btn-tpl active" data-tpl="default">古铜</button>
+                <button class="btn-tpl" data-tpl="sword1">灵剑·一</button>
+                <button class="btn-tpl" data-tpl="sword2">灵剑·二</button>
+                <button class="btn-tpl" data-tpl="sword3">灵剑·三</button>
+            </div>
+            <input type="color" id="colorPicker" value="#aa2323" title="画笔颜色">
+            <div class="brush-sizes">
+                <button class="btn-size" data-size="3">细毫</button>
+                <button class="btn-size active" data-size="8">中锋</button>
+                <button class="btn-size" data-size="15">粗墨</button>
+            </div>
+            <button id="btnErase" class="seal-btn">拂拭</button>
+            <button id="btnClear" class="seal-btn">清空</button>
+        </div>
+        
+        <canvas id="diyCanvas" width="240" height="600"></canvas>
+        <button id="btnFinish" class="seal-btn">开炉锻造</button>
+    </div>
+
+    <!-- 阶段 2: 真实场景视频锻造 -->
+    <div id="forge-container">
+        
+        <video id="bg1" class="scene-bg active" src="https://zhujianshiping.oss-cn-beijing.aliyuncs.com/1%E9%94%BB%E6%89%93.mp4" loop muted playsinline></video>
+        <video id="bg2" class="scene-bg" src="https://zhujianshiping.oss-cn-beijing.aliyuncs.com/2%E6%B7%AC%E7%81%AB.mp4" loop muted playsinline></video>
+        <video id="bg3" class="scene-bg" src="https://zhujianshiping.oss-cn-beijing.aliyuncs.com/3%E6%89%93%E7%A3%A8.mp4" loop muted playsinline></video>
+        <video id="bg4" class="scene-bg" src="https://zhujianshiping.oss-cn-beijing.aliyuncs.com/4%E8%A3%85%E5%B5%8C.mp4" loop muted playsinline></video>
+        <video id="bg5" class="scene-bg" src="https://zhujianshiping.oss-cn-beijing.aliyuncs.com/5%E5%B1%95%E7%A4%BA.mp4" muted playsinline></video>
+
+        <div class="scene-overlay"></div>
+        <canvas id="particleCanvas"></canvas>
+        
+        <!-- 去掉了握拳重置提示 -->
+        <div class="instructions">
+            <b>【修心操作】</b><br><br>
+            👉 <b>挥手/点击画面</b>：施加外力<br>
+            (需发力三次 方可大成)
+        </div>
+
+        <div id="content">
+            <div class="step-panel active" id="step1">
+                <div class="step-number">第一式</div>
+                <h1 class="step-title calligraphy">折叠锻打</h1>
+                <p class="step-desc">加热至红透 于铁砧上反复折叠<br>千锤百炼去其杂质 重塑剑骨</p>
+            </div>
+            <div class="step-panel" id="step2">
+                <div class="step-number">第二式</div>
+                <h1 class="step-title calligraphy">古法淬火</h1>
+                <p class="step-desc">红刃瞬间没入清冽寒泉<br>冰火交锋 赋予剑刃无坚不摧之刚</p>
+            </div>
+            <div class="step-panel" id="step3">
+                <div class="step-number">第三式</div>
+                <h1 class="step-title calligraphy">亮石磨光</h1>
+                <p class="step-desc">历经粗细数十道纯手工研磨<br>剑身如明镜平滑 霜雪寒气逼人</p>
+            </div>
+            <div class="step-panel" id="step4">
+                <div class="step-number">第四式</div>
+                <h1 class="step-title calligraphy">装具镶嵌</h1>
+                <p class="step-desc">配以紫檀剑鞘与黄铜龙形装具<br>王者之风于此定型 绝世名剑出世</p>
+            </div>
+        </div>
+
+        <div class="action-progress">
+            <div class="action-slot"><div class="action-fill" id="fill-0"></div></div>
+            <div class="action-slot"><div class="action-fill" id="fill-1"></div></div>
+            <div class="action-slot"><div class="action-fill" id="fill-2"></div></div>
+        </div>
+        <div class="interaction-hint" id="hint-text">请挥手或点击画面进行锻打 (0/3)</div>
+
+        <div id="progress">
+            <div class="dot active" id="dot1"></div>
+            <div class="dot" id="dot2"></div>
+            <div class="dot" id="dot3"></div>
+            <div class="dot" id="dot4"></div>
+        </div>
+
+        <button id="resetBtn" class="seal-btn" onclick="resetProcess()">重铸宝剑</button>
+        <button id="btnEnterGame">御剑出鞘</button>
+    </div>
+
+    <!-- 阶段 3: 游戏剑阵 -->
+    <div id="game-container">
+        <!-- 替换为你重新上传的御剑视频链接 -->
+        <video id="gameBgVideo" src="https://zhujianshiping.oss-cn-beijing.aliyuncs.com/4%E6%9C%8824%E6%97%A5%20%281%29.mp4" loop muted playsinline></video>
+        
+        <div class="game-overlay"></div> 
+
+        <button id="btnReturn" class="seal-btn">← 归位</button>
+        
+        <div class="game-tips">
+            <b>【AI 隔空御剑】</b><br>
+            👉 <b>移动食指</b>：牵引剑阵<br>
+            🤏 <b>双指捏合</b>：切换法阵<br>
+        </div>
+
+        <canvas id="gameCanvas"></canvas>
+        
+        <div id="ui">
+            <h1 id="formationName" class="calligraphy">第一式 游龙出海</h1>
+            <p id="statusText">当前状态 灵剑游走中</p >
+        </div>
+    </div>
+
+<script>
+    // ==========================================
+    // 核心状态管理与摄像头共享
+    // ==========================================
+    let currentPhase = 1;
+    const videoElement = document.getElementById('videoElement');
+    let camera = null;
+    let handHistoryX = []; let handHistoryY = []; let lastPinchTime = 0;
+    
+    const hands = new Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+    hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+    
+    // 去掉握拳判断，只留挥砍判断
+    hands.onResults((results) => {
+        if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+            const lm = results.multiHandLandmarks[0];
+            if (currentPhase === 2) {
+                if (detectStrike(lm)) triggerAction();
+            } 
+            else if (currentPhase === 3 && gameStarted) {
+                triggerInteraction((1 - lm[8].x) * window.innerWidth, lm[8].y * window.innerHeight);
+                let dist = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y);
+                if (dist < 0.05 && Date.now() - lastPinchTime > 800) { changeFormation(); lastPinchTime = Date.now(); }
+            }
+        } else {
+            if (currentPhase === 2) { handHistoryX = []; handHistoryY = []; }
+        }
+    });
+
+    function startCamera() {
+        document.getElementById('videoContainer').style.display = 'block';
+        if (!camera) {
+            camera = new Camera(videoElement, { onFrame: async () => { if (currentPhase === 2 || currentPhase === 3) await hands.send({image: videoElement}); }, width: 320, height: 240 });
+            camera.start().catch(e => { console.warn("未检测到摄像头", e); document.getElementById('videoContainer').style.display = 'none'; });
+        }
+    }
+
+    function detectStrike(landmarks) {
+        let now = Date.now(); let px = landmarks[9].x; let py = landmarks[9].y; 
+        handHistoryX.push({ val: px, time: now }); handHistoryY.push({ val: py, time: now });
+        handHistoryX = handHistoryX.filter(h => now - h.time < 300); handHistoryY = handHistoryY.filter(h => now - h.time < 300);
+        if (handHistoryX.length > 3) {
+            if ((Math.max(...handHistoryX.map(h => h.val)) - Math.min(...handHistoryX.map(h => h.val))) > 0.15 || 
+                (Math.max(...handHistoryY.map(h => h.val)) - Math.min(...handHistoryY.map(h => h.val))) > 0.15) {
+                handHistoryX = []; handHistoryY = []; return true;
+            }
+        } return false;
+    }
+
+    // ==========================================
+    // 阶段 1：铸剑台 (DIY画板)
+    // ==========================================
+    const diyCanvas = document.getElementById('diyCanvas');
+    const diyCtx = diyCanvas.getContext('2d');
+    let isDrawing = false; let isErasing = false; let currentBrushSize = 8; let currentTemplate = 'default'; let lastX = 0, lastY = 0;
+    const customSwordImage = new Image();
+
+    const imgUrls = {
+        'sword1': 'https://zhujianshiping.oss-cn-beijing.aliyuncs.com/%E5%89%911.png',
+        'sword2': 'https://zhujianshiping.oss-cn-beijing.aliyuncs.com/%E5%89%912.png',
+        'sword3': 'https://zhujianshiping.oss-cn-beijing.aliyuncs.com/%E5%89%913.png'
+    };
+    const loadedImgs = {};
+    for(let key in imgUrls) {
+        let img = new Image(); img.crossOrigin = "anonymous"; img.src = imgUrls[key]; loadedImgs[key] = img;
+    }
+
+    function drawTemplate(type = currentTemplate) {
+        diyCtx.globalCompositeOperation = 'source-over';
+        diyCtx.clearRect(0, 0, diyCanvas.width, diyCanvas.height);
+        diyCtx.save(); 
+
+        if (type === 'default') {
+            diyCtx.translate(120, 300); diyCtx.scale(12, 12); 
+            diyCtx.beginPath(); diyCtx.moveTo(0, -25); diyCtx.lineTo(4, -10); diyCtx.lineTo(4, 10); diyCtx.lineTo(-4, 10); diyCtx.lineTo(-4, -10); diyCtx.closePath();
+            let gradient = diyCtx.createLinearGradient(-4, 0, 4, 0);
+            gradient.addColorStop(0, '#f5deb3'); gradient.addColorStop(0.5, '#ffffff'); gradient.addColorStop(1, '#deb887');
+            diyCtx.fillStyle = gradient; diyCtx.fill();
+            diyCtx.fillStyle = '#aa2323'; diyCtx.fillRect(-8, 10, 16, 3);
+            diyCtx.fillStyle = '#3d3326'; diyCtx.fillRect(-2, 13, 4, 8);
+            diyCtx.fillStyle = '#c5a059'; diyCtx.beginPath(); diyCtx.arc(0, 22, 2.5, 0, Math.PI * 2); diyCtx.fill();
+        } else if (loadedImgs[type] && loadedImgs[type].complete) {
+            let img = loadedImgs[type];
+            let scale = Math.min(220 / img.width, 560 / img.height); 
+            let w = img.width * scale; let h = img.height * scale;
+            let x = (diyCanvas.width - w) / 2; let y = (diyCanvas.height - h) / 2;
+            diyCtx.drawImage(img, x, y, w, h);
+        } else if (loadedImgs[type]) {
+            loadedImgs[type].onload = () => { if(currentTemplate === type) drawTemplate(type); };
+        }
+        diyCtx.restore();
+    }
+    
+    drawTemplate();
+
+    document.querySelectorAll('.btn-tpl').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            document.querySelectorAll('.btn-tpl').forEach(b => b.classList.remove('active'));
+            e.target.classList.add('active'); currentTemplate = e.target.getAttribute('data-tpl'); drawTemplate(); 
+        });
+    });
+
+    function getPos(e) {
+        const rect = diyCanvas.getBoundingClientRect();
+        const clientX = e.clientX || (e.touches && e.touches[0].clientX); const clientY = e.clientY || (e.touches && e.touches[0].clientY);
+        return { x: (clientX - rect.left) * (diyCanvas.width / rect.width), y: (clientY - rect.top) * (diyCanvas.height / rect.height) };
+    }
+
+    function startDraw(e) { isDrawing = true; const pos = getPos(e); lastX = pos.x; lastY = pos.y; }
+    function endDraw() { isDrawing = false; }
+    function draw(e) {
+        if (!isDrawing) return; const pos = getPos(e);
+        diyCtx.beginPath(); diyCtx.moveTo(lastX, lastY); diyCtx.lineTo(pos.x, pos.y);
+        diyCtx.lineWidth = currentBrushSize; diyCtx.lineCap = 'round'; diyCtx.lineJoin = 'round';
+        if (isErasing) { diyCtx.globalCompositeOperation = 'destination-out'; diyCtx.strokeStyle = "rgba(0,0,0,1)"; } 
+        else { diyCtx.globalCompositeOperation = 'source-over'; diyCtx.strokeStyle = document.getElementById('colorPicker').value; }
+        diyCtx.stroke(); lastX = pos.x; lastY = pos.y;
+    }
+
+    diyCanvas.addEventListener('mousedown', startDraw); diyCanvas.addEventListener('mousemove', draw); window.addEventListener('mouseup', endDraw);
+    diyCanvas.addEventListener('touchstart', (e) => { e.preventDefault(); startDraw(e); }, {passive: false}); diyCanvas.addEventListener('touchmove', (e) => { e.preventDefault(); draw(e); }, {passive: false}); window.addEventListener('touchend', endDraw);
+
+    document.querySelectorAll('.btn-size').forEach(btn => {
+        btn.addEventListener('click', (e) => { document.querySelectorAll('.btn-size').forEach(b => b.classList.remove('active')); e.target.classList.add('active'); currentBrushSize = parseInt(e.target.getAttribute('data-size')); });
+    });
+
+    document.getElementById('btnErase').addEventListener('click', function() { isErasing = !isErasing; this.classList.toggle('active'); this.innerText = isErasing ? "拂拭中" : "拂拭"; });
+    document.getElementById('btnClear').addEventListener('click', () => { diyCtx.clearRect(0, 0, diyCanvas.width, diyCanvas.height); drawTemplate(); });
+
+    document.getElementById('btnFinish').addEventListener('click', () => {
+        diyCtx.globalCompositeOperation = 'source-over'; 
+        try {
+            customSwordImage.src = diyCanvas.toDataURL("image/png");
+            customSwordImage.onload = () => {
+                document.getElementById('diy-container').style.display = 'none'; document.getElementById('forge-container').style.display = 'block';
+                currentPhase = 2; document.getElementById('videoContainer').className = 'video-forge'; startCamera(); resetProcess(); 
+            }
+        } catch (err) { alert("跨域安全限制导致无法提取剑型。\n请前往阿里云 OSS 控制台，将 Bucket 的 CORS 跨域规则来源(Origin)设为 '*'。"); }
+    });
+
+    // ==========================================
+    // 阶段 2：锻剑视频交互
+    // ==========================================
+    const totalSteps = 4; const actionsRequired = 3; let currentStep = 1; let currentActionCount = 0; let isCooldown = false; 
+
+    function updateBackground(step) {
+        for(let i=1; i<=5; i++) {
+            let bg = document.getElementById('bg'+i);
+            if(bg) { bg.style.opacity = (i === step) ? '1' : '0'; if (i === step) { let p = bg.play(); if(p) p.catch(e=>{}); } else { bg.pause(); } }
+        }
+    }
+
+    function goToStep(step) {
+        if (step > totalSteps) return;
+        for(let i=1; i<=totalSteps; i++) { document.getElementById('step'+i).classList.remove('active'); document.getElementById('dot'+i).classList.remove('active'); }
+        currentStep = step; currentActionCount = 0; 
+        document.getElementById('step'+currentStep).classList.add('active'); document.getElementById('dot'+currentStep).classList.add('active');
+        updateBackground(currentStep); updateProgressUI();
+    }
+
+    function updateProgressUI() {
+        for(let i=0; i<3; i++) {
+            let fill = document.getElementById('fill-' + i);
+            if(i < currentActionCount) fill.classList.add('filled'); else fill.classList.remove('filled');
+        }
+        const hintText = ["锻打", "浸入泉水", "研磨剑身", "装配剑具"][currentStep - 1];
+        const hintEl = document.getElementById(`hint-text`);
+        if(currentActionCount < actionsRequired) hintEl.innerText = `请挥手或点击进行${hintText} (${currentActionCount}/${actionsRequired})`;
+        else hintEl.innerText = currentStep === totalSteps ? `装配完成 即将一睹名剑` : `工序完成 即将进入下一环节`;
+    }
+
+    function triggerAction() {
+        if (currentPhase !== 2 || isCooldown || (currentStep === totalSteps && currentActionCount >= actionsRequired)) return;
+        triggerParticles(currentStep); if(currentStep === 1) shakeScreen(); 
+        currentActionCount++; updateProgressUI();
+        
+        if (currentActionCount >= actionsRequired) {
+            if (currentStep < totalSteps) { setCooldown(1500); setTimeout(() => goToStep(currentStep + 1), 800); } 
+            else { setCooldown(999999); setTimeout(() => playFinalVideo(), 800); }
+        } else { setCooldown(400); }
+    }
+
+    function playFinalVideo() {
+        document.getElementById('content').style.opacity = '0'; document.getElementById('progress').style.opacity = '0';
+        document.querySelector('.scene-overlay').style.opacity = '0'; document.getElementById('resetBtn').style.opacity = '0'; 
+        document.querySelector('.action-progress').style.opacity = '0'; document.getElementById('hint-text').style.opacity = '0';
+        
+        updateBackground(5); let finalVid = document.getElementById('bg5'); finalVid.currentTime = 0;
+        finalVid.onended = () => {
+            document.getElementById('content').style.opacity = '1'; document.getElementById('progress').style.opacity = '1';
+            document.querySelector('.scene-overlay').style.opacity = '1'; document.getElementById('hint-text').style.opacity = '1';
+            triggerParticles(5); document.getElementById(`hint-text`).innerText = "名剑出世 王者之风大成";
+            finalVid.loop = true; finalVid.play(); document.getElementById('btnEnterGame').style.display = 'inline-block';
+        };
+    }
+
+    function resetProcess() {
+        isCooldown = false; 
+        document.getElementById('content').style.opacity = '1'; document.getElementById('progress').style.opacity = '1';
+        document.querySelector('.scene-overlay').style.opacity = '1'; document.querySelector('.action-progress').style.opacity = '1';
+        document.getElementById('hint-text').style.opacity = '1';
+        
+        document.getElementById('btnEnterGame').style.display = 'none'; document.getElementById('resetBtn').style.opacity = '1';
+        let finalVid = document.getElementById('bg5'); if(finalVid) { finalVid.pause(); finalVid.onended = null; finalVid.loop = false; }
+        goToStep(1); triggerParticles(0); 
+    }
+
+    function setCooldown(time) { isCooldown = true; setTimeout(() => { isCooldown = false; }, time); }
+    function shakeScreen() { document.body.classList.remove('shake'); void document.body.offsetWidth; document.body.classList.add('shake'); }
+    window.addEventListener('mousedown', (e) => { if (currentPhase === 2 && e.target.tagName !== 'BUTTON') triggerAction(); });
+
+    // 锻造粒子系统 
+    const pCanvas = document.getElementById('particleCanvas'); const pCtx = pCanvas.getContext('2d');
+    let pWidth = pCanvas.width = window.innerWidth; let pHeight = pCanvas.height = window.innerHeight;
+    let particles = [];
+    class Particle {
+        constructor(type) {
+            this.type = type; this.x = pWidth / 2; this.y = pHeight / 2; this.alpha = 1;
+            if (type === 1) {
+                this.x = pWidth/2 + (Math.random() - 0.5) * 100; this.y = pHeight/2 + 50;
+                let angle = Math.random() * Math.PI + Math.PI; let speed = Math.random() * 25 + 5;
+                this.vx = Math.cos(angle) * speed; this.vy = Math.sin(angle) * speed;
+                this.size = Math.random() * 6 + 2; this.color = Math.random() > 0.4 ? '#e5d3b3' : '#aa2323'; 
+                this.decay = 0.02 + Math.random() * 0.04; this.gravity = 0.8;
+            } 
+            else if (type === 2) { 
+                this.x = pWidth/2 + (Math.random() - 0.5) * 300; this.y = pHeight/2 + 150 + Math.random()*50;
+                this.vx = (Math.random() - 0.5) * 3; this.vy = -Math.random() * 8 - 3; 
+                this.size = Math.random() * 30 + 10; this.color = `rgba(200, 220, 230, 0.3)`;
+                this.decay = 0.015; this.gravity = 0;
+            }
+            else if (type === 3) { 
+                this.x = pWidth/2 + (Math.random() - 0.5) * 200; this.y = pHeight/2;
+                this.vx = (Math.random() > 0.5 ? 1 : -1) * (Math.random() * 20 + 15); this.vy = (Math.random() - 0.5) * 5;
+                this.size = Math.random() * 3 + 1; this.color = '#e5d3b3'; this.decay = 0.04; this.gravity = 0;
+            }
+            else if (type === 4) { 
+                this.x = pWidth/2 + (Math.random() - 0.5) * 500; this.y = pHeight/2 - 200 + Math.random()*100;
+                this.vx = (Math.random() - 0.5) * 2; this.vy = Math.random() * 3 + 1;
+                this.size = Math.random() * 4 + 1; this.color = '#c5a059'; this.decay = 0.01; this.gravity = 0;
+            }
+            else if (type === 5) { 
+                this.x = pWidth/2; this.y = pHeight/2;
+                let angle = Math.random() * Math.PI * 2; let speed = Math.random() * 15 + 5;
+                this.vx = Math.cos(angle) * speed; this.vy = Math.sin(angle) * speed;
+                this.size = Math.random() * 8 + 3; this.color = '#c5a059'; this.decay = 0.01; this.gravity = 0;
+            }
+        }
+        update() { this.x += this.vx; this.y += this.vy; if (this.gravity) this.vy += this.gravity; if (this.type === 2) this.size += 0.5; this.alpha -= this.decay; }
+        draw() {
+            pCtx.save(); pCtx.globalAlpha = Math.max(0, this.alpha); pCtx.fillStyle = this.color; pCtx.beginPath();
+            if (this.type === 2 || this.type === 4) { pCtx.arc(this.x, this.y, this.size, 0, Math.PI*2); } 
+            else { 
+                let length = Math.sqrt(this.vx*this.vx + this.vy*this.vy) * 1.5;
+                pCtx.translate(this.x, this.y); pCtx.rotate(Math.atan2(this.vy, this.vx));
+                pCtx.fillRect(-length/2, -this.size/2, length || this.size, this.size);
+            }
+            pCtx.fill(); pCtx.restore();
+        }
+    }
+    function triggerParticles(type) { if(type === 0) { particles = []; return; } let count = type === 2 ? 30 : (type === 5 ? 200 : 80); for(let i=0; i<count; i++) particles.push(new Particle(type)); }
+    function animateParticles() { if(currentPhase === 2) { pCtx.clearRect(0, 0, pWidth, pHeight); for (let i = particles.length - 1; i >= 0; i--) { particles[i].update(); particles[i].draw(); if (particles[i].alpha <= 0) particles.splice(i, 1); } } requestAnimationFrame(animateParticles); }
+    animateParticles();
+
+    // ==========================================
+    // 阶段 3：进入御剑剑阵 (数量36 巨化3倍)
+    // ==========================================
+    const gameCanvas = document.getElementById('gameCanvas'); const gameCtx = gameCanvas.getContext('2d', { alpha: true });
+    const statusText = document.getElementById('statusText'); const formationNameText = document.getElementById('formationName');
+    
+    let gameStarted = false; let inputPoint = { x: 0, y: 0 }; let virtualTarget = { x: 0, y: 0, vx: 0, vy: 0 }; let lastVirtualTarget = { x: 0, y: 0 }; let lastActiveTime = 0;
+    
+    const SWORD_COUNT = 36; const COLS = 3; const ROWS = SWORD_COUNT / COLS; 
+    let swords = []; let spine = []; let currentFormation = 0; let time = 0;
+    const formations = ["第一式 游龙出海", "第二式 太极双鱼", "第三式 八卦莲花", "第四式 漫天剑雨", "第五式 万剑归宗"];
+
+    document.getElementById('btnEnterGame').addEventListener('click', () => {
+        document.getElementById('forge-container').style.display = 'none'; document.getElementById('game-container').style.display = 'block';
+        for(let i=1; i<=5; i++) { let bg = document.getElementById('bg'+i); if(bg) bg.pause(); }
+        triggerParticles(0);
+        let gameBg = document.getElementById('gameBgVideo'); if (gameBg) { gameBg.currentTime = 0; gameBg.play().catch(e=>{}); }
+        currentPhase = 3; document.getElementById('videoContainer').className = 'video-game'; initGame();
+    });
+
+    function resizeGame() { if(currentPhase === 3) { gameCanvas.width = window.innerWidth; gameCanvas.height = window.innerHeight; if(!gameStarted) { inputPoint.x = window.innerWidth/2; inputPoint.y = window.innerHeight/2; } } }
+    window.addEventListener('resize', () => { pWidth = pCanvas.width = window.innerWidth; pHeight = pCanvas.height = window.innerHeight; resizeGame(); });
+
+    function triggerInteraction(x, y) { if(!gameStarted || currentPhase !== 3) return; inputPoint.x = x; inputPoint.y = y; lastActiveTime = Date.now(); statusText.innerText = "当前状态 御剑随心"; statusText.style.color = "#c5a059"; }
+    function changeFormation() { if(!gameStarted || currentPhase !== 3) return; currentFormation = (currentFormation + 1) % formations.length; formationNameText.innerText = formations[currentFormation]; }
+
+    const gameContainer = document.getElementById('game-container');
+    gameContainer.addEventListener('mousemove', (e) => { if(currentPhase === 3) triggerInteraction(e.clientX, e.clientY); });
+    gameContainer.addEventListener('touchmove', (e) => { if(currentPhase === 3) triggerInteraction(e.touches[0].clientX, e.touches[0].clientY); }, {passive:true});
+    gameContainer.addEventListener('mousedown', (e) => { if(currentPhase === 3 && gameStarted && e.target !== document.getElementById('btnReturn')) changeFormation(); });
+    gameContainer.addEventListener('touchstart', (e) => { if(currentPhase === 3 && gameStarted && e.target !== document.getElementById('btnReturn')) changeFormation(); }, {passive:true});
+
+    class Sword {
+        constructor(index) {
+            this.index = index; this.x = window.innerWidth / 2; this.y = window.innerHeight / 2; this.angle = 0; this.row = Math.floor(index / COLS); this.col = (index % COLS) - 1; 
+            this.size = Math.random() * 0.9 + 1.8; 
+            
+            if(currentTemplate === 'sword1') this.glowColor = `hsla(200, 80%, 60%, 0.8)`;
+            else if(currentTemplate === 'sword2') this.glowColor = `hsla(0, 80%, 60%, 0.8)`;   
+            else if(currentTemplate === 'sword3') this.glowColor = `hsla(280, 80%, 60%, 0.8)`; 
+            else this.glowColor = `hsla(40, 80%, 60%, 0.8)`;                                   
+            
+            this.lerpSpeed = 0.08 + Math.random() * 0.06; this.floatPhase = Math.random() * Math.PI * 2; 
+            this.swarmR = 80 + Math.random() * 200; this.swarmAngle = Math.random() * Math.PI * 2;
+        }
+
+        update() {
+            let tx, ty, tAngle; let floatX = Math.sin(time * 0.03 + this.floatPhase) * 12; let floatY = Math.cos(time * 0.04 + this.floatPhase) * 12;
+            
+            if (currentFormation === 0) { 
+                let pt = spine[this.row]; let w = 45 + Math.sin((this.row / ROWS) * Math.PI) * 50; 
+                tx = pt.x + Math.cos(pt.angle + Math.PI/2) * this.col * w + floatX; ty = pt.y + Math.sin(pt.angle + Math.PI/2) * this.col * w + floatY; tAngle = pt.angle;
+            } else if (currentFormation === 1) { 
+                let arm = this.index % 2; let r = 40 + (this.index / SWORD_COUNT) * 250; 
+                let a = time * 0.04 + (this.index * 0.03) + arm * Math.PI; 
+                tx = virtualTarget.x + Math.cos(a) * r + floatX; ty = virtualTarget.y + Math.sin(a) * r + floatY; tAngle = a + Math.PI/2 + Math.sin(time*0.05)*0.2; 
+            } else if (currentFormation === 2) { 
+                let ring = Math.floor(Math.sqrt(this.index * 4)); let r = ring * 50 + 60 + Math.sin(time * 0.02) * 20; 
+                let a = this.index * 137.5 * (Math.PI/180) + time * 0.005; 
+                tx = virtualTarget.x + Math.cos(a) * r; ty = virtualTarget.y + Math.sin(a) * r; tAngle = a; 
+            } else if (currentFormation === 3) { 
+                let a = this.swarmAngle + time * 0.02 * (this.index%2==0?1:-1); let r = this.swarmR + Math.sin(time*0.05 + this.index)*40; 
+                tx = virtualTarget.x + Math.cos(a) * r; ty = virtualTarget.y + Math.sin(a) * r; tAngle = Math.atan2(virtualTarget.y - this.y, virtualTarget.x - this.x);
+            } else if (currentFormation === 4) { 
+                let dirAngle = Math.atan2(virtualTarget.vy, virtualTarget.vx); if (Math.hypot(virtualTarget.vx, virtualTarget.vy) < 1) dirAngle = -Math.PI / 2; 
+                let row = Math.floor(this.index / 5); let col = this.index % 5 - 2; 
+                let lx = -row * 80 - Math.abs(col) * 40; let ly = col * 80; 
+                let cosD = Math.cos(dirAngle), sinD = Math.sin(dirAngle); tx = virtualTarget.x + lx * cosD - ly * sinD + floatX; ty = virtualTarget.y + lx * sinD + ly * cosD + floatY; tAngle = dirAngle; 
+            }
+            
+            this.x += (tx - this.x) * this.lerpSpeed; this.y += (ty - this.y) * this.lerpSpeed;
+            let aDiff = tAngle - this.angle; while(aDiff > Math.PI) aDiff -= Math.PI * 2; while(aDiff < -Math.PI) aDiff += Math.PI * 2; this.angle += aDiff * 0.15;
+        }
+
+        draw() {
+            gameCtx.save(); gameCtx.translate(this.x, this.y); gameCtx.rotate(this.angle + Math.PI / 2); gameCtx.scale(this.size, this.size);
+            gameCtx.shadowBlur = 10; gameCtx.shadowColor = this.glowColor;
+            
+            gameCtx.drawImage(customSwordImage, -10, -25, 20, 50);
+            
+            let trailColor = '197, 160, 89'; 
+            if(currentTemplate === 'sword1') trailColor = '80, 180, 255'; 
+            if(currentTemplate === 'sword2') trailColor = '255, 60, 60'; 
+            if(currentTemplate === 'sword3') trailColor = '180, 80, 255';
+            
+            gameCtx.shadowBlur = 0; gameCtx.beginPath(); gameCtx.moveTo(-1, 25); gameCtx.lineTo(1, 25); gameCtx.lineTo(0, 35 + Math.random()*15);
+            gameCtx.fillStyle = `rgba(${trailColor}, ${Math.random()*0.5})`; gameCtx.fill(); gameCtx.restore();
+        }
+    }
+
+    function initGame() {
+        resizeGame(); gameStarted = true; time = 0; currentFormation = 0; formationNameText.innerText = formations[currentFormation];
+        inputPoint = { x: window.innerWidth/2, y: window.innerHeight/2 }; virtualTarget = { x: window.innerWidth/2, y: window.innerHeight/2, vx: 0, vy: 0 }; lastVirtualTarget = { x: window.innerWidth/2, y: window.innerHeight/2 }; lastActiveTime = Date.now();
+        swords = []; spine = [];
+        for (let i = 0; i < ROWS; i++) spine.push({x: window.innerWidth/2, y: window.innerHeight/2, angle: 0});
+        for (let i = 0; i < SWORD_COUNT; i++) swords.push(new Sword(i));
+    }
+
+    function animateGame() {
+        if (currentPhase === 3 && gameStarted) {
+            gameCtx.globalCompositeOperation = 'destination-out'; gameCtx.fillStyle = 'rgba(0, 0, 0, 0.4)'; gameCtx.fillRect(0, 0, window.innerWidth, window.innerHeight); gameCtx.globalCompositeOperation = 'source-over';
+            time++; lastVirtualTarget.x = virtualTarget.x; lastVirtualTarget.y = virtualTarget.y;
+            if (Date.now() - lastActiveTime > 2000) {
+                statusText.innerText = "当前状态 灵剑游荡天地"; statusText.style.color = "#8c7a5e";
+                let wanderX = window.innerWidth/2 + Math.sin(time*0.01) * (window.innerWidth/3); let wanderY = window.innerHeight/2 + Math.sin(time*0.015) * (window.innerHeight/4) * Math.cos(time*0.005);
+                virtualTarget.x += (wanderX - virtualTarget.x) * 0.02; virtualTarget.y += (wanderY - virtualTarget.y) * 0.02;
+            } else { virtualTarget.x += (inputPoint.x - virtualTarget.x) * 0.15; virtualTarget.y += (inputPoint.y - virtualTarget.y) * 0.15; }
+            virtualTarget.vx = virtualTarget.x - lastVirtualTarget.x; virtualTarget.vy = virtualTarget.y - lastVirtualTarget.y;
+
+            if(currentFormation === 0) {
+                spine[0].angle = Math.atan2(virtualTarget.vy, virtualTarget.vx); if (Math.hypot(virtualTarget.vx, virtualTarget.vy) < 0.5) spine[0].angle = Math.sin(time*0.02);
+                spine[0].x = virtualTarget.x; spine[0].y = virtualTarget.y;
+                for (let i = 1; i < ROWS; i++) { 
+                    let dx = spine[i-1].x - spine[i].x; let dy = spine[i-1].y - spine[i].y; let dist = Math.hypot(dx, dy); 
+                    if (dist > 0) { 
+                        spine[i].angle = Math.atan2(dy, dx); 
+                        let move = (dist - 40) * 0.4; 
+                        spine[i].x += Math.cos(spine[i].angle) * move; spine[i].y += Math.sin(spine[i].angle) * move; 
+                    } 
+                }
+            }
+            swords.forEach(sword => { sword.update(); sword.draw(); });
+        } requestAnimationFrame(animateGame);
+    } animateGame();
+
+    document.getElementById('btnReturn').addEventListener('click', () => {
+        document.getElementById('game-container').style.display = 'none'; document.getElementById('diy-container').style.display = 'flex';
+        let gameBg = document.getElementById('gameBgVideo'); if (gameBg) gameBg.pause();
+        gameStarted = false; currentPhase = 1; document.getElementById('videoContainer').style.display = 'none'; gameCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    });
+</script>
+</body>
+</html>
